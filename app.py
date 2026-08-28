@@ -37,9 +37,12 @@ with st.sidebar:
 
     if uploaded_file is not None:
         if st.button("Process Document", type="primary", use_container_width=True):
-            save_path = os.path.join("data/raw_pdfs", uploaded_file.name)
-            with open(save_path, "wb") as f:
-                f.write(uploaded_file.getbuffer())
+            os.makedirs("data/raw_pdfs", exist_ok=True)
+
+save_path = os.path.join("data/raw_pdfs", uploaded_file.name)
+
+with open(save_path, "wb") as f:
+    f.write(uploaded_file.getbuffer())
 
             with st.status("Processing your document...", expanded=True) as status:
                 st.write("Extracting text...")
