@@ -1,11 +1,10 @@
-```python
 import streamlit as st
 import os
 
 from src.document_loader import load_document
 from src.chunker import chunk_all_pages
 from src.embedder import embed_chunks
-from src.vectorstore import build_index, save_index, load_index
+from src.vectorstore import build_index, save_index
 from src.qa_chain import get_answer
 
 
@@ -40,13 +39,14 @@ if "doc_name" not in st.session_state:
     st.session_state.doc_name = None
 
 
-# ---------- Sidebar: Upload & Process ----------
+# ---------- Sidebar ----------
 with st.sidebar:
+
     st.title("📄 Chat with Document")
 
     st.markdown(
-        "Upload a PDF, PPTX, DOCX, or TXT file and ask questions "
-        "about its content — in any language."
+        "Upload a PDF, PPTX, DOCX, or TXT file and ask "
+        "questions about its content — in any language."
     )
 
     st.divider()
@@ -64,6 +64,9 @@ with st.sidebar:
             use_container_width=True
         ):
 
+            # Make sure upload directory exists
+            os.makedirs("data/raw_pdfs", exist_ok=True)
+
             # Save uploaded file
             save_path = os.path.join(
                 "data/raw_pdfs",
@@ -74,45 +77,67 @@ with st.sidebar:
                 f.write(uploaded_file.getbuffer())
 
             # Process document
-            with st.status(
-                "Processing your document...",
-                expanded=True
-            ) as status:
+            try:
 
-                st.write("Extracting text...")
-                pages = load_document(save_path)
+                with st.status(
+                    "Processing your document...",
+                    expanded=True
+                ) as status:
 
-                st.write("Splitting text into chunks...")
-                chunks = chunk_all_pages(pages)
+                    st.write("📖 Extracting text...")
+                    pages = load_document(save_path)
 
-                st.write(
-                    f"Generating multilingual embeddings "
-                    f"for {len(chunks)} chunks..."
+                    if not pages:
+                        st.error("Could not extract any text from the document.")
+                        st.stop()
+
+                    st.write("✂️ Splitting text into chunks...")
+                    chunks = chunk_all_pages(pages)
+
+                    if not chunks:
+                        st.error("Could not create any text chunks.")
+                        st.stop()
+
+                    st.write(
+                        f"🧠 Generating multilingual embeddings "
+                        f"for {len(chunks)} chunks..."
+                    )
+                    embeddings = embed_chunks(chunks)
+
+                    st.write("🔎 Building search index...")
+                    index = build_index(embeddings)
+
+                    st.write("💾 Saving search index...")
+                    save_index(
+                        index,
+                        chunks,
+                        INDEX_PATH,
+                        METADATA_PATH
+                    )
+
+                    status.update(
+                        label="Document processed successfully!",
+                        state="complete"
+                    )
+
+                # Update session state
+                st.session_state.doc_processed = True
+                st.session_state.doc_name = uploaded_file.name
+                st.session_state.messages = []
+
+                st.success("Document is ready for questions!")
+
+            except Exception as e:
+
+                st.error(
+                    "Something went wrong while processing the document."
                 )
-                embeddings = embed_chunks(chunks)
 
-                st.write("Building search index...")
-                index = build_index(embeddings)
+                st.exception(e)
 
-                save_index(
-                    index,
-                    chunks,
-                    INDEX_PATH,
-                    METADATA_PATH
-                )
-
-                status.update(
-                    label="Document processed successfully!",
-                    state="complete"
-                )
-
-            # Update session state
-            st.session_state.doc_processed = True
-            st.session_state.doc_name = uploaded_file.name
-            st.session_state.messages = []
-
-    # Show currently processed document
+    # Current document status
     if st.session_state.doc_processed:
+
         st.success(
             f"Ready: **{st.session_state.doc_name}**"
         )
@@ -120,7 +145,11 @@ with st.sidebar:
     st.divider()
 
     # Clear chat
-    if st.button("Clear Chat", use_container_width=True):
+    if st.button(
+        "Clear Chat",
+        use_container_width=True
+    ):
+
         st.session_state.messages = []
         st.rerun()
 
@@ -138,7 +167,8 @@ if not st.session_state.doc_processed:
 
 else:
 
-    # Display previous messages
+    # ---------- Display Previous Messages ----------
+
     for msg in st.session_state.messages:
 
         with st.chat_message(msg["role"]):
@@ -148,20 +178,22 @@ else:
             if (
                 msg["role"] == "assistant"
                 and "sources" in msg
+                and msg["sources"]
             ):
 
                 with st.expander("Sources"):
 
                     for page in msg["sources"]:
+
                         st.caption(
                             f"📄 Page/Slide {page}"
                         )
 
-    # Chat input
+    # ---------- Chat Input ----------
+
     user_query = st.chat_input(
         "Ask a question about the document, in any language..."
     )
-
 
     if user_query:
 
@@ -173,38 +205,55 @@ else:
             }
         )
 
+        # Display user message
         with st.chat_message("user"):
-            st.markdown(user_query)
 
+            st.markdown(user_query)
 
         # Generate answer
         with st.chat_message("assistant"):
 
             with st.spinner("Thinking..."):
 
-                answer, retrieved_chunks = get_answer(
-                    user_query,
-                    INDEX_PATH,
-                    METADATA_PATH
-                )
+                try:
 
-                st.markdown(answer)
-
-                # Extract source pages
-                pages = sorted(
-                    set(
-                        c["page"]
-                        for c in retrieved_chunks
+                    answer, retrieved_chunks = get_answer(
+                        user_query,
+                        INDEX_PATH,
+                        METADATA_PATH
                     )
-                )
 
-                with st.expander("Sources"):
+                    st.markdown(answer)
 
-                    for page in pages:
-                        st.caption(
-                            f"📄 Page/Slide {page}"
+                    # Extract source pages
+                    pages = sorted(
+                        set(
+                            c["page"]
+                            for c in retrieved_chunks
+                            if "page" in c
                         )
+                    )
 
+                    if pages:
+
+                        with st.expander("Sources"):
+
+                            for page in pages:
+
+                                st.caption(
+                                    f"📄 Page/Slide {page}"
+                                )
+
+                except Exception as e:
+
+                    answer = (
+                        "Sorry, I could not process your question."
+                    )
+
+                    pages = []
+
+                    st.error(answer)
+                    st.exception(e)
 
         # Save assistant message
         st.session_state.messages.append(
@@ -214,4 +263,3 @@ else:
                 "sources": pages
             }
         )
-```
