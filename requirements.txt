@@ -7,3 +7,4 @@ python-dotenv
 numpy
 python-pptx
 python-docx
+torchvision
