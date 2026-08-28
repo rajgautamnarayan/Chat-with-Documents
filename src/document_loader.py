@@ -1,16 +1,9 @@
 import os
 
-try:
-    from src.loaders.pdf_loader import load_pdf
-    from src.loaders.pptx_loader import load_pptx
-    from src.loaders.docx_loader import load_docx
-    from src.loaders.txt_loader import load_txt
-except ImportError:
-    from loaders.pdf_loader import load_pdf
-    from loaders.pptx_loader import load_pptx
-    from loaders.docx_loader import load_docx
-    from loaders.txt_loader import load_txt
-
+from src.loaders.pdf_loader import load_pdf
+from src.loaders.pptx_loader import load_pptx
+from src.loaders.docx_loader import load_docx
+from src.loaders.txt_loader import load_txt
 
 def load_document(file_path):
     """
